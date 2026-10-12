@@ -18,48 +18,9 @@ export default function ParticipantsClient({
   const [error, setError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [commentSheet, setCommentSheet] = useState<Participant | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  // Broadcast
-  const [broadcastOpen, setBroadcastOpen] = useState(false);
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
-  const [broadcastResult, setBroadcastResult] = useState<{
-    sent: number;
-    failed: number;
-  } | null>(null);
-
-  const withEmail = participants.filter((p) => p.email);
-  const emailCount = withEmail.length;
-  const selectedWithEmail = participants.filter(
-    (p) => selected.has(p.id) && p.email,
-  );
-  const broadcastCount =
-    selected.size > 0 ? selectedWithEmail.length : emailCount;
 
   const withBib = participants.filter((p) => p.bib_number !== null).length;
   const withLaps = participants.filter((p) => p.laps_count !== null).length;
-
-  const allSelected =
-    participants.length > 0 && participants.every((p) => selected.has(p.id));
-  const someSelected = selected.size > 0 && !allSelected;
-
-  function toggleSelect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
-  }
-
-  function toggleAll() {
-    if (allSelected) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(participants.map((p) => p.id)));
-    }
-  }
 
   async function updateParticipant(id: string, fields: Partial<Participant>) {
     setSaving(id);
@@ -81,16 +42,27 @@ export default function ParticipantsClient({
   }
 
   async function deleteParticipant(id: string, name: string) {
-    if (!confirm(`Remove "${name}" from this race?`)) return;
+    if (!confirm(`Remove "${name}" from this race and its email segment?`))
+      return;
     setSaving(id);
-    await fetch(`/api/participants/${id}`, { method: "DELETE" });
-    setParticipants((prev) => prev.filter((p) => p.id !== id));
-    setSelected((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    setSaving(null);
+    try {
+      const res = await fetch(`/api/participants/${id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        setError(data.error ?? "Could not remove the participant.");
+        return;
+      }
+      setParticipants((prev) => prev.filter((p) => p.id !== id));
+      setError(null);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not remove the participant.",
+      );
+    } finally {
+      setSaving(null);
+    }
   }
 
   async function autoAssignBibs() {
@@ -118,48 +90,6 @@ export default function ParticipantsClient({
     await navigator.clipboard.writeText(email);
     setCopiedEmail(email);
     setTimeout(() => setCopiedEmail(null), 2000);
-  }
-
-  async function sendBroadcast() {
-    if (!subject.trim() || !message.trim()) return;
-    const targets =
-      selected.size > 0
-        ? participants
-            .filter((p) => selected.has(p.id) && p.email)
-            .map((p) => p.email!)
-        : participants.filter((p) => p.email).map((p) => p.email!);
-
-    if (
-      !confirm(
-        `Send this email to ${targets.length} participant${targets.length !== 1 ? "s" : ""}?`,
-      )
-    )
-      return;
-
-    setSending(true);
-    setBroadcastResult(null);
-
-    const res = await fetch("/api/email/broadcast", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        race_id: race.id,
-        subject,
-        message,
-        emails: selected.size > 0 ? targets : null, // null = send to all
-      }),
-    });
-
-    const data = await res.json();
-    if (data.error) {
-      setError(data.error);
-    } else {
-      setBroadcastResult({ sent: data.sent, failed: data.failed });
-      setSubject("");
-      setMessage("");
-      setBroadcastOpen(false);
-    }
-    setSending(false);
   }
 
   const CloseIcon = () => (
@@ -242,32 +172,6 @@ export default function ParticipantsClient({
           >
             Auto-assign bibs
           </button>
-          <button
-            onClick={() => {
-              setBroadcastOpen(true);
-              setBroadcastResult(null);
-            }}
-            disabled={broadcastCount === 0}
-            className="inline-flex items-center gap-1.5 bg-black text-white px-3.5 py-2 rounded-lg text-sm font-medium hover:opacity-80 transition-opacity disabled:opacity-40"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
-            {selected.size > 0
-              ? `Email selected (${selectedWithEmail.length})`
-              : `Email all (${emailCount})`}
-          </button>
         </div>
       </div>
 
@@ -276,14 +180,6 @@ export default function ParticipantsClient({
           {error}
         </div>
       )}
-      {broadcastResult && (
-        <div className="mb-4 px-4 py-3 bg-green-50 border border-green-200 text-green-700 rounded-lg text-sm">
-          Sent to {broadcastResult.sent} participant
-          {broadcastResult.sent !== 1 ? "s" : ""}
-          {broadcastResult.failed > 0 && ` · ${broadcastResult.failed} failed`}
-        </div>
-      )}
-
       {participants.length === 0 ? (
         <p className="text-gray-400 text-sm">
           No participants yet.{" "}
@@ -301,17 +197,6 @@ export default function ParticipantsClient({
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-gray-400 border-b border-gray-100">
-                  <th className="pb-2 pr-3">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      ref={(el) => {
-                        if (el) el.indeterminate = someSelected;
-                      }}
-                      onChange={toggleAll}
-                      className="rounded"
-                    />
-                  </th>
                   <th className="pb-2 pr-3">Bib</th>
                   <th className="pb-2 pr-3">Name</th>
                   <th className="pb-2 pr-3">Email</th>
@@ -328,16 +213,8 @@ export default function ParticipantsClient({
                 {participants.map((p) => (
                   <tr
                     key={p.id}
-                    className={`border-b border-gray-50 ${saving === p.id ? "opacity-50" : ""} ${selected.has(p.id) ? "bg-gray-50/50" : ""}`}
+                    className={`border-b border-gray-50 ${saving === p.id ? "opacity-50" : ""}`}
                   >
-                    <td className="py-2.5 pr-3">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(p.id)}
-                        onChange={() => toggleSelect(p.id)}
-                        className="rounded"
-                      />
-                    </td>
                     <td className="py-2.5 pr-3">
                       <input
                         type="number"
@@ -474,34 +351,14 @@ export default function ParticipantsClient({
 
           {/* Mobile cards */}
           <div className="md:hidden flex flex-col gap-3">
-            {/* Select all */}
-            <label className="flex items-center gap-2 text-sm text-gray-500 px-1">
-              <input
-                type="checkbox"
-                checked={allSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = someSelected;
-                }}
-                onChange={toggleAll}
-                className="rounded"
-              />
-              Select all
-            </label>
-
             {participants.map((p) => (
               <div
                 key={p.id}
-                className={`border rounded-xl p-4 transition-colors ${selected.has(p.id) ? "border-gray-400 bg-gray-50" : "border-gray-200"} ${saving === p.id ? "opacity-50" : ""}`}
+                className={`border border-gray-200 rounded-xl p-4 transition-colors ${saving === p.id ? "opacity-50" : ""}`}
               >
                 {/* Card header */}
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(p.id)}
-                      onChange={() => toggleSelect(p.id)}
-                      className="rounded mt-0.5"
-                    />
                     <div>
                       <p className="font-medium text-sm">{p.name}</p>
                       <p className="text-xs text-gray-400 mt-0.5">
@@ -636,68 +493,6 @@ export default function ParticipantsClient({
         </>
       )}
 
-      {/* Broadcast sheet */}
-      {broadcastOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/20 z-40"
-            onClick={() => setBroadcastOpen(false)}
-          />
-          <div className="fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-2xl shadow-xl p-6 max-w-lg mx-auto">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <p className="font-medium">Email participants</p>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  {selected.size > 0
-                    ? `${selectedWithEmail.length} selected recipient${selectedWithEmail.length !== 1 ? "s" : ""}`
-                    : `All ${emailCount} participants`}
-                </p>
-              </div>
-              <button
-                onClick={() => setBroadcastOpen(false)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                <CloseIcon />
-              </button>
-            </div>
-            <div className="flex flex-col gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Subject
-                </label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder={`Race day info — ${race.name}`}
-                  className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-gray-400"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Message
-                </label>
-                <textarea
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  rows={6}
-                  placeholder="Hi everyone, just a reminder that the race starts at 10:00..."
-                  className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-gray-400 resize-none"
-                />
-              </div>
-              <button
-                onClick={sendBroadcast}
-                disabled={sending || !subject.trim() || !message.trim()}
-                className="w-full py-2.5 bg-black text-white text-sm font-medium rounded-lg hover:opacity-80 transition-opacity disabled:opacity-40"
-              >
-                {sending
-                  ? "Sending..."
-                  : `Send to ${broadcastCount} participant${broadcastCount !== 1 ? "s" : ""}`}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
     </main>
   );
 }

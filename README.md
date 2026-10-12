@@ -36,7 +36,10 @@ A web app for Nybrogård Løbeklub. Handles public race sign-up, live timing, re
 app/
   admin/
     dashboard/
-      page.tsx              ← Races + blog posts tabs (client component)
+      page.tsx              ← Races, blog posts, and communications tabs
+    communications/
+      [raceId]/
+        page.tsx            ← Resend segment receivers
     races/
       new/
         page.tsx            ← Create race form
@@ -76,10 +79,15 @@ app/
         route.ts            ← GET upcoming visible races (public, for signup form)
       [id]/
         route.ts            ← PATCH update race, DELETE race
+        segment/
+          route.ts          ← Create/sync or delete a race's Resend segment
     participants/
       route.ts              ← GET all participants (admin), POST sign up
       [id]/
         route.ts            ← PATCH update participant, DELETE participant
+    email/
+      broadcast/
+        route.ts            ← Create and send a Resend Marketing broadcast
     laps/
       route.ts              ← POST record a lap
       [id]/
@@ -116,6 +124,7 @@ races (
   id uuid PK,
   name text,
   date date,
+  resend_segment_id text nullable, -- Resend Marketing segment for race signups
   laps_count int,           -- max of available_laps, used as race default
   lap_distance_m int,
   available_laps int[],     -- e.g. {14,28,42} for 7/14/21km at 500m laps
@@ -166,6 +175,31 @@ posts (
   created_at timestamptz
 )
 ```
+
+### Resend race broadcasts
+
+Apply `supabase/migrations/20261012000000_add_resend_segment_id_to_races.sql`
+to the Supabase database before deploying. Creating a race creates its Resend
+Marketing segment; race sign-ups are added as contacts in that segment. The
+sign-up confirmation remains a separate transactional email. Admin broadcasts
+are sent once to the race's entire segment and include Resend's unsubscribe
+link. Transactional confirmations and broadcasts use
+`Nybro run club <loebeklubben@updates.nybrorunclub.dk>` as the sender, and use
+that same address for email replies/contact.
+
+Email authentication is managed in DNS, not by this app. Publish and verify a
+DMARC TXT record for the sending domain (`_dmarc.updates.nybrorunclub.dk`)
+using the policy recommended by Resend and your DNS provider; also ensure the
+domain's SPF and DKIM records are configured and verified in Resend.
+
+The dashboard's **Communications** tab lists race segments and provides
+broadcast, receiver-list, and segment-deletion actions. Keep a race's segment
+until any post-race broadcast (such as a thank-you) is no longer needed, then
+delete it from the communications tab to free a slot. The same tab can create
+a missing segment or sync existing participants into it.
+Deleting a segment does not delete its contacts from Resend, so those contacts
+continue to count toward the account's contact limit. A race with a segment
+cannot be deleted until the segment has been explicitly deleted first.
 
 ### RLS
 

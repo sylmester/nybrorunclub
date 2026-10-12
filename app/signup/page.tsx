@@ -237,6 +237,10 @@ function SignupForm() {
             placeholder="your@email.com"
             className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-gray-400 transition-colors"
           />
+          <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
+            Signing up adds your email to this race&apos;s mailing segment for
+            race updates. Broadcast emails include an unsubscribe link.
+          </p>
         </div>
 
         {/* Gender */}

@@ -10,8 +10,14 @@ export default async function RacesPage() {
     .order("date", { ascending: false });
 
   const active = races?.filter((r) => r.status === "active") ?? [];
-  const finished = races?.filter((r) => r.status === "finished") ?? [];
-  const pending = races?.filter((r) => r.status === "pending") ?? [];
+  const finished =
+    races
+      ?.filter((r) => r.status === "finished")
+      .sort((a, b) => b.date.localeCompare(a.date)) ?? [];
+  const pending =
+    races
+      ?.filter((r) => r.status === "pending")
+      .sort((a, b) => a.date.localeCompare(b.date)) ?? [];
 
   return (
     <main className="max-w-4xl mx-auto px-8 py-16">

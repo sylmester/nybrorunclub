@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { ensureRaceSegment } from "@/lib/raceSegments";
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 
@@ -12,7 +13,7 @@ export async function GET() {
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error }, { status: 500 });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }
 
@@ -37,6 +38,25 @@ export async function POST(req: Request) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error }, { status: 500 });
-  return NextResponse.json(data);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const { segmentId, error: segmentError } = await ensureRaceSegment(data.id);
+  if (segmentError || !segmentId) {
+    const { error: deleteError } = await supabaseAdmin
+      .from("races")
+      .delete()
+      .eq("id", data.id);
+    const cleanupMessage = deleteError
+      ? ` The incomplete race could not be removed: ${deleteError.message}`
+      : "";
+
+    return NextResponse.json(
+      {
+        error: `${segmentError ?? "Could not create a Resend segment."}${cleanupMessage}`,
+      },
+      { status: 502 },
+    );
+  }
+
+  return NextResponse.json({ ...data, resend_segment_id: segmentId });
 }

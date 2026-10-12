@@ -32,6 +32,29 @@ export async function DELETE(
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const { data: race, error: raceError } = await supabaseAdmin
+    .from("races")
+    .select("resend_segment_id")
+    .eq("id", id)
+    .single();
+
+  if (raceError || !race) {
+    return NextResponse.json(
+      { error: raceError?.message ?? "Race not found." },
+      { status: raceError ? 500 : 404 },
+    );
+  }
+
+  if (race.resend_segment_id) {
+    return NextResponse.json(
+      {
+        error:
+          "Delete this race's Resend segment from its participant page before deleting the race.",
+      },
+      { status: 409 },
+    );
+  }
+
   const { error } = await supabaseAdmin.from("races").delete().eq("id", id);
 
   if (error) return NextResponse.json({ error }, { status: 500 });

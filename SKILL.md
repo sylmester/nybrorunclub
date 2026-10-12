@@ -248,7 +248,6 @@ Note: no IJ, QR — jumps from GH to JK and from NO to PR.
 
 ## Roadmap (next up)
 
-- **Phase 2: Email** — Resend provider, confirmation email on sign-up, admin broadcast to participants
 - Capacity limits + waitlist per distance
 - Result email post-race with personal finish time
 - Multiple admin users

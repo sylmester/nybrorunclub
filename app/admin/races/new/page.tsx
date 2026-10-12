@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 export default function NewRacePage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: "",
     date: new Date().toISOString().split("T")[0],
@@ -41,6 +42,7 @@ export default function NewRacePage() {
     if (available_laps.length === 0) return;
 
     setLoading(true);
+    setError(null);
     const res = await fetch("/api/races", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -52,6 +54,11 @@ export default function NewRacePage() {
       }),
     });
     const race = await res.json();
+    if (!res.ok || race.error) {
+      setError(race.error ?? "Could not create the race.");
+      setLoading(false);
+      return;
+    }
     router.push(`/admin/races/${race.id}/participants`);
   }
 
@@ -66,6 +73,11 @@ export default function NewRacePage() {
         ← Dashboard
       </a>
       <h1 className="text-3xl font-medium mb-8">New race</h1>
+      {error && (
+        <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
           <label className="text-sm text-gray-500 mb-1 block">Race name</label>

@@ -13,6 +13,7 @@ export interface Race {
   created_at: string;
   ended_at: string | null;
   is_visible: boolean;
+  resend_segment_id: string | null;
 }
 
 export interface Participant {

@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { Resend } from "resend";
+import { ensureRaceSegment, syncRaceSegmentContacts } from "@/lib/raceSegments";
+import { addContactToSegment, resend } from "@/lib/resend";
 import { confirmationEmail } from "@/lib/confirmationEmail";
-
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 export async function POST(req: Request) {
   const body = await req.json();
@@ -26,6 +25,48 @@ export async function POST(req: Request) {
     );
   }
 
+  let race: {
+    name: string;
+    date: string;
+    lap_distance_m: number;
+  } | null = null;
+  let segmentId: string | null = null;
+
+  if (race_id) {
+    const { data: raceData, error: raceError } = await supabaseAdmin
+      .from("races")
+      .select("name, date, lap_distance_m")
+      .eq("id", race_id)
+      .single();
+
+    if (raceError || !raceData) {
+      return NextResponse.json(
+        { error: raceError?.message ?? "Race not found." },
+        { status: raceError ? 500 : 404 },
+      );
+    }
+
+    race = raceData;
+    const segment = await ensureRaceSegment(race_id);
+    if (segment.error || !segment.segmentId) {
+      return NextResponse.json(
+        { error: segment.error ?? "Could not set up the race email segment." },
+        { status: 502 },
+      );
+    }
+    segmentId = segment.segmentId;
+
+    if (segment.created) {
+      const syncError = await syncRaceSegmentContacts(
+        race_id,
+        segment.segmentId,
+      );
+      if (syncError) {
+        return NextResponse.json({ error: syncError }, { status: 502 });
+      }
+    }
+  }
+
   const { data, error } = await supabaseAdmin
     .from("participants")
     .insert({
@@ -46,34 +87,47 @@ export async function POST(req: Request) {
   if (error)
     return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Fetch race details for the email
-  if (race_id) {
-    const { data: race } = await supabaseAdmin
-      .from("races")
-      .select("name, date, lap_distance_m")
-      .eq("id", race_id)
-      .single();
+  if (segmentId) {
+    const contactError = await addContactToSegment({ email, name, segmentId });
 
-    if (race) {
-      const distanceKm = `${((laps_count * race.lap_distance_m) / 1000).toFixed(0)} km`;
-      const raceDate = new Date(race.date).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      });
+    if (contactError) {
+      const { error: rollbackError } = await supabaseAdmin
+        .from("participants")
+        .delete()
+        .eq("id", data.id);
+      const rollbackMessage = rollbackError
+        ? ` Your registration could not be rolled back: ${rollbackError.message}`
+        : "";
 
-      await resend.emails.send({
-        from: "no-reply@updates.nybrorunclub.dk",
-        to: email,
-        subject: `You're signed up for ${race.name}!`,
-        html: confirmationEmail({
-          name,
-          raceName: race.name,
-          raceDate,
-          distanceKm,
-        }),
-      });
+      return NextResponse.json(
+        {
+          error: `Could not add your email to this race's mailing segment: ${contactError}.${rollbackMessage}`,
+        },
+        { status: 502 },
+      );
     }
+  }
+
+  // Fetch race details for the email
+  if (race) {
+    const distanceKm = `${((laps_count * race.lap_distance_m) / 1000).toFixed(0)} km`;
+    const raceDate = new Date(race.date).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+
+    await resend.emails.send({
+      from: "Nybro run club <loebeklubben@updates.nybrorunclub.dk>",
+      to: email,
+      subject: `You're signed up for ${race.name}!`,
+      html: confirmationEmail({
+        name,
+        raceName: race.name,
+        raceDate,
+        distanceKm,
+      }),
+    });
   }
 
   return NextResponse.json(data);
