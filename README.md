@@ -78,7 +78,7 @@ app/
     races/
       route.ts              ← GET all races (admin), POST create race
       public/
-        route.ts            ← GET upcoming visible races (public, for signup form)
+        route.ts            ← GET upcoming visible races, or one race by ?race=<id> even if hidden (signup form)
       [id]/
         route.ts            ← PATCH update race, DELETE race
         segment/
@@ -255,7 +255,7 @@ alter publication supabase_realtime add table laps;
 ### Sign-up flow
 
 1. Participant visits `/signup` (or `/signup?race=<id>` from a shared link)
-2. Form fetches upcoming visible races from `/api/races/public`
+2. Form fetches upcoming visible races from `/api/races/public`. A shared link loads only its own race, even if the race is still hidden, and never falls back to another
 3. Distance options derived from `race.available_laps` × `race.lap_distance_m`
 4. On submit → `POST /api/participants` → row created with `laps_count`, no bib yet
 5. Participant appears immediately on public race page pending list
