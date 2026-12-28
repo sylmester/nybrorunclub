@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getServerSession } from "next-auth";
 
 // GET all posts (admin, no visibility filter)
 export async function GET() {
+  const session = await getServerSession();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { data, error } = await supabaseAdmin
     .from("posts")
     .select("*")
@@ -15,6 +20,10 @@ export async function GET() {
 
 // POST create post
 export async function POST(req: Request) {
+  const session = await getServerSession();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const body = await req.json();
   const { title, slug, summary, content, hero_image_url, images, is_visible } =
     body;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getServerSession } from "next-auth";
 import { ensureRaceSegment, syncRaceSegmentContacts } from "@/lib/raceSegments";
 import { addContactToSegment, resend } from "@/lib/resend";
 import { confirmationEmail } from "@/lib/confirmationEmail";
@@ -134,6 +135,10 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
+  const session = await getServerSession();
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { data, error } = await supabaseAdmin
     .from("participants")
     .select("*")
