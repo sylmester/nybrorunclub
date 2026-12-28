@@ -85,6 +85,8 @@ app/
           route.ts          ← Create/sync or delete a race's Resend segment
         video/
           route.ts          ← GET live state for the video timer
+          laps/route.ts     ← POST a lap typed by hand in a video race
+          laps/[lapId]/route.ts ← DELETE a lap typed by hand (undo)
           photos/route.ts   ← DELETE all crossing photos of a finished race
     participants/
       route.ts              ← GET all participants (admin), POST sign up
@@ -287,6 +289,8 @@ finish line crossing to `POST /api/crossings` with `TIMER_API_KEY` in the
 - Unreadable bibs, and numbers nobody in the race has, go to review with their
   photo. An official types the bib and the runner gets the lap at the time they
   crossed the line.
+- Officials can add a lap by hand, now or at an earlier race time. A camera
+  crossing of the same runner within 30 seconds of it does not count again.
 - Laps are recalculated per runner on every change (`syncVideoLaps`), so a
   missed lap can be added late without spoiling the finish time.
 - Photos are only served to logged-in admins, and only kept for crossings that

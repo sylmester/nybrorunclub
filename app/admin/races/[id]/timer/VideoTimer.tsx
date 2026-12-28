@@ -4,6 +4,7 @@ import { formatTime } from "@/lib/formatTime";
 import { Lap, Participant, Race, VideoTimerState } from "@/types";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import AddLap from "./AddLap";
 import ReviewCard from "./ReviewCard";
 import { updateRace } from "./updateRace";
 
@@ -168,7 +169,7 @@ export default function VideoTimer({
     setError(
       crossing
         ? await changeCrossing(crossing.id, { action: "undo" })
-        : await send(`/api/laps/${lap.id}`, "DELETE"),
+        : await send(`/api/races/${race.id}/video/laps/${lap.id}`, "DELETE"),
     );
   }
 
@@ -366,6 +367,16 @@ export default function VideoTimer({
           </section>
 
           <section className="lg:w-[340px] shrink-0">
+            <AddLap
+              race={race}
+              participants={participants}
+              onAdd={(bib_number, elapsed_ms) =>
+                send(`/api/races/${race.id}/video/laps`, "POST", {
+                  bib_number,
+                  elapsed_ms,
+                })
+              }
+            />
             <h2 className="font-semibold text-[15px] mb-3">
               Recent recordings
             </h2>
