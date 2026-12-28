@@ -1,3 +1,4 @@
+import { getRunnerStart } from "@/lib/startGroups";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   MIN_CROSSING_GAP_MS,
@@ -60,7 +61,7 @@ export async function PATCH(
 
   const { data: race } = await supabaseAdmin
     .from("races")
-    .select("id, laps_count, started_at")
+    .select("*")
     .eq("id", crossing.race_id)
     .single();
   if (!race)
@@ -89,6 +90,13 @@ export async function PATCH(
     const participant = participants[0];
     const problem = await whyNotALap(race, participant, crossing.crossed_at);
     if (problem) return conflict(problem);
+
+    const elapsedMs =
+      Date.parse(crossing.crossed_at) - getRunnerStart(race, participant)!;
+    if (elapsedMs < MIN_CROSSING_GAP_MS)
+      return conflict(
+        `#${bib_number} ${participant.name} was crossing the line at the start.`,
+      );
 
     const assigned = await move("review", {
       status: "assigned",
@@ -133,7 +141,10 @@ export async function PATCH(
       .eq("status", "assigned")
       .is("lap_id", null)
       .gt("crossed_at", new Date(crossedAt - MIN_CROSSING_GAP_MS).toISOString())
-      .lt("crossed_at", new Date(crossedAt + MIN_CROSSING_GAP_MS).toISOString());
+      .lt(
+        "crossed_at",
+        new Date(crossedAt + MIN_CROSSING_GAP_MS).toISOString(),
+      );
     if (error) throw new Error(error.message);
 
     await syncVideoLaps(race, participant);

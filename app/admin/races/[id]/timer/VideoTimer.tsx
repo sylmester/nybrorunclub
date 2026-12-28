@@ -1,11 +1,13 @@
 "use client";
 
 import { formatTime } from "@/lib/formatTime";
+import { getRunnerStart } from "@/lib/startGroups";
 import { Lap, Participant, Race, VideoTimerState } from "@/types";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AddLap from "./AddLap";
 import ReviewCard from "./ReviewCard";
+import StartGroups, { waitingWarning } from "./StartGroups";
 import { updateRace } from "./updateRace";
 
 const POLL_MS = 2000;
@@ -186,7 +188,7 @@ export default function VideoTimer({
   }
 
   async function finishRace() {
-    if (!confirm("End the race?")) return;
+    if (!confirm(`${waitingWarning(race)}End the race?`)) return;
     const saved = await updateRace(race.id, {
       status: "finished",
       ended_at: new Date().toISOString(),
@@ -242,8 +244,15 @@ export default function VideoTimer({
       return (a.lastElapsed ?? Infinity) - (b.lastElapsed ?? Infinity);
     });
 
+  // Distances can start at different times, so compare the time of day
+  const lapsCount = new Map(participants.map((p) => [p.id, p.laps_count]));
+  const crossedAt = (lap: Lap) =>
+    lap.elapsed_ms +
+    (getRunnerStart(race, {
+      laps_count: lapsCount.get(lap.participant_id) ?? null,
+    }) ?? 0);
   const recentLaps = [...laps]
-    .sort((a, b) => b.elapsed_ms - a.elapsed_ms)
+    .sort((a, b) => crossedAt(b) - crossedAt(a))
     .slice(0, RECENT_COUNT);
 
   // After the race, stay in review until the pictures are gone
@@ -282,6 +291,8 @@ export default function VideoTimer({
           </div>
         </div>
       </div>
+
+      <StartGroups race={race} onChange={refresh} />
 
       {isActive && (
         <div className="flex flex-wrap justify-between items-center gap-x-6 gap-y-1 bg-gray-50 rounded-xl px-4 py-2 mb-8 text-sm">
@@ -332,10 +343,7 @@ export default function VideoTimer({
                 <ReviewCard
                   key={crossing.id}
                   crossing={crossing}
-                  elapsedMs={
-                    Date.parse(crossing.crossed_at) -
-                    Date.parse(race.started_at!)
-                  }
+                  race={race}
                   participants={participants}
                   onAssign={(bib_number) =>
                     changeCrossing(crossing.id, {
@@ -370,10 +378,10 @@ export default function VideoTimer({
             <AddLap
               race={race}
               participants={participants}
-              onAdd={(bib_number, elapsed_ms) =>
+              onAdd={(bib_number, time) =>
                 send(`/api/races/${race.id}/video/laps`, "POST", {
                   bib_number,
-                  elapsed_ms,
+                  ...time,
                 })
               }
             />

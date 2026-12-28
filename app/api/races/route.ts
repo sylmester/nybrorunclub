@@ -13,7 +13,8 @@ export async function GET() {
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error)
+    return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }
 
@@ -34,11 +35,13 @@ export async function POST(req: Request) {
       description: body.description ?? null,
       status: "pending",
       is_visible: body.is_visible ?? false,
+      ...(body.start_times ? { start_times: body.start_times } : {}),
     })
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error)
+    return NextResponse.json({ error: error.message }, { status: 500 });
 
   const { segmentId, error: segmentError } = await ensureRaceSegment(data.id);
   if (segmentError || !segmentId) {

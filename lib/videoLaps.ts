@@ -1,3 +1,4 @@
+import { getRunnerStart } from "@/lib/startGroups";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { Lap, Participant, Race } from "@/types";
 
@@ -27,7 +28,10 @@ export async function getRaceLaps(raceId: string) {
   }
 }
 
-type RaceTiming = Pick<Race, "id" | "laps_count" | "started_at">;
+type RaceTiming = Pick<
+  Race,
+  "id" | "laps_count" | "started_at" | "group_started_at"
+>;
 
 /**
  * Works out which of a runner's crossings count as laps, and makes the laps
@@ -38,8 +42,12 @@ type RaceTiming = Pick<Race, "id" | "laps_count" | "started_at">;
  * Laps typed on the keypad have no crossing. They always count and are never
  * removed.
  */
-export async function syncVideoLaps(race: RaceTiming, participant: Participant) {
-  const startedAt = Date.parse(race.started_at!);
+export async function syncVideoLaps(
+  race: RaceTiming,
+  participant: Participant,
+) {
+  const startedAt = getRunnerStart(race, participant);
+  if (startedAt === null) return;
   const targetLaps = participant.laps_count ?? race.laps_count;
 
   const [crossingsResult, lapsResult] = await Promise.all([
@@ -146,7 +154,12 @@ export async function whyNotALap(
   participant: Participant,
   crossedAt: string,
 ) {
-  const elapsedMs = Date.parse(crossedAt) - Date.parse(race.started_at!);
+  const label = `#${participant.bib_number} ${participant.name}`;
+  const startedAt = getRunnerStart(race, participant);
+  if (startedAt === null) return `${label} has not started yet.`;
+  const elapsedMs = Date.parse(crossedAt) - startedAt;
+  if (elapsedMs < 0) return `${label} had not started yet at this time.`;
+
   const { data, error } = await supabaseAdmin
     .from("laps")
     .select("elapsed_ms")
@@ -154,11 +167,8 @@ export async function whyNotALap(
   if (error) throw new Error(error.message);
 
   const lapTimes = data.map((lap) => Number(lap.elapsed_ms));
-  const label = `#${participant.bib_number} ${participant.name}`;
 
-  if (
-    lapTimes.some((time) => Math.abs(time - elapsedMs) < MIN_CROSSING_GAP_MS)
-  )
+  if (lapTimes.some((time) => Math.abs(time - elapsedMs) < MIN_CROSSING_GAP_MS))
     return `${label} already has a lap within ${MIN_CROSSING_GAP_MS / 1000} seconds of this.`;
 
   const targetLaps = participant.laps_count ?? race.laps_count;

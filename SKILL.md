@@ -67,6 +67,8 @@ races (
   description text nullable,
   started_at timestamptz nullable,
   ended_at timestamptz nullable,
+  start_times jsonb nullable,      -- planned time per distance (laps -> "09:30")
+  group_started_at jsonb nullable, -- laps -> start timestamp, null = waiting
   created_at timestamptz
 )
 
@@ -92,7 +94,7 @@ laps (
   participant_id uuid FK → participants.id ON DELETE CASCADE,
   lap_number int,
   recorded_at timestamptz,
-  elapsed_ms bigint         -- ms since race started_at
+  elapsed_ms bigint         -- ms since the runner's distance started
 )
 
 posts (

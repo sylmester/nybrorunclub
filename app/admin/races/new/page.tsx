@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import StartTimes, { readStartTimes } from "../StartTimes";
 
 export default function NewRacePage() {
   const router = useRouter();
@@ -14,6 +15,7 @@ export default function NewRacePage() {
     description: "",
   });
   const [lapsInput, setLapsInput] = useState("14, 28, 42");
+  const [startTimes, setStartTimes] = useState<Record<number, string>>({});
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -41,6 +43,12 @@ export default function NewRacePage() {
     const available_laps = parseLaps();
     if (available_laps.length === 0) return;
 
+    const start_times = readStartTimes(available_laps, startTimes);
+    if (start_times === "incomplete") {
+      setError("Set a start time for every distance, or leave them all empty.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
     const res = await fetch("/api/races", {
@@ -51,6 +59,7 @@ export default function NewRacePage() {
         lap_distance_m: Number(form.lap_distance_m),
         laps_count: Math.max(...available_laps),
         available_laps,
+        start_times,
       }),
     });
     const race = await res.json();
@@ -154,6 +163,13 @@ export default function NewRacePage() {
             </div>
           )}
         </div>
+
+        <StartTimes
+          laps={parsedLaps}
+          lapDistanceM={Number(form.lap_distance_m)}
+          times={startTimes}
+          onChange={setStartTimes}
+        />
 
         <button
           type="submit"

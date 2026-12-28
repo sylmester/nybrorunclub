@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Race, Participant, Lap } from "@/types";
+import StartGroups, { confirmEndRace } from "./StartGroups";
 
 function formatTime(ms: number) {
   const totalSeconds = Math.floor(ms / 1000);
@@ -109,6 +110,7 @@ export default function TimerClient({
   }
 
   async function finishRace() {
+    if (!confirmEndRace(race)) return;
     const res = await fetch(`/api/races/${race.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -130,7 +132,8 @@ export default function TimerClient({
 
   async function recordLap() {
     if (!bibInput.trim()) return;
-    const currentElapsed = Date.now() - new Date(race.started_at!).getTime();
+    const now = Date.now();
+    const currentElapsed = now - new Date(race.started_at!).getTime();
     const res = await fetch("/api/laps", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -138,6 +141,10 @@ export default function TimerClient({
         race_id: race.id,
         bib_number: Number(bibInput),
         elapsed_ms: currentElapsed,
+        // The runner's own start decides their time
+        ...(race.group_started_at
+          ? { crossed_at: new Date(now).toISOString() }
+          : {}),
       }),
     });
 
@@ -160,7 +167,7 @@ export default function TimerClient({
         bibNumber: Number(bibInput),
         participantName: participant?.name ?? null,
         lapNumber: participantLapCount,
-        elapsedMs: currentElapsed,
+        elapsedMs: data.elapsed_ms,
         isFinish,
         isOverLimit,
       };
@@ -180,6 +187,8 @@ export default function TimerClient({
           true,
         );
       }
+    } else if (res.status === 409) {
+      showFeedback((await res.json()).error, false);
     } else {
       showFeedback(`Bib #${bibInput} not found`, false);
     }
@@ -267,6 +276,8 @@ export default function TimerClient({
           </div>
         </div>
       </div>
+
+      <StartGroups race={race} onChange={setRace} />
 
       {/* Numpad — only when active */}
       {race.status === "active" && (

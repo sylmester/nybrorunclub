@@ -121,6 +121,8 @@ export default function VideoSetupPage() {
       <Part title="During the race" when="Two people is comfortable">
         <Step title="Start the race on the timer page">
           Press Start race with video at the same moment as the start signal.
+          If the distances have their own start times, press Start for each one
+          when it goes.
         </Step>
         <Step title="Review detections as they come in">
           Look at the picture, type the bib and save. Choose Not a runner for

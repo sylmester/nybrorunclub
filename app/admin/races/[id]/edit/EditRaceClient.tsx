@@ -3,10 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Race } from "@/types";
+import StartTimes, { readStartTimes } from "../../StartTimes";
 
 export default function EditRaceClient({ race }: { race: Race }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: race.name,
     date: race.date,
@@ -15,6 +17,9 @@ export default function EditRaceClient({ race }: { race: Race }) {
   });
   const [lapsInput, setLapsInput] = useState(
     (race.available_laps ?? []).join(", "),
+  );
+  const [startTimes, setStartTimes] = useState<Record<number, string>>(
+    (race.start_times ?? {}) as Record<number, string>,
   );
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -42,8 +47,15 @@ export default function EditRaceClient({ race }: { race: Race }) {
     const available_laps = parseLaps();
     if (available_laps.length === 0) return;
 
+    const start_times = readStartTimes(available_laps, startTimes);
+    if (race.status === "pending" && start_times === "incomplete") {
+      setError("Set a start time for every distance, or leave them all empty.");
+      return;
+    }
+
     setLoading(true);
-    await fetch(`/api/races/${race.id}`, {
+    setError(null);
+    const res = await fetch(`/api/races/${race.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -51,8 +63,18 @@ export default function EditRaceClient({ race }: { race: Race }) {
         lap_distance_m: Number(form.lap_distance_m),
         laps_count: Math.max(...available_laps),
         available_laps,
+        // Planned times no longer matter once the race has started
+        ...(race.status === "pending" && (start_times || race.start_times)
+          ? { start_times }
+          : {}),
       }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(data?.error?.message ?? "Could not save the race.");
+      setLoading(false);
+      return;
+    }
     router.push("/admin/dashboard");
   }
 
@@ -67,6 +89,14 @@ export default function EditRaceClient({ race }: { race: Race }) {
         ← Dashboard
       </a>
       <h1 className="text-3xl font-medium mb-8">Edit race</h1>
+      {error && (
+        <div
+          role="alert"
+          className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          {error}
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div>
           <label className="text-sm text-gray-500 mb-1 block">Race name</label>
@@ -142,6 +172,15 @@ export default function EditRaceClient({ race }: { race: Race }) {
             </div>
           )}
         </div>
+
+        {race.status === "pending" && (
+          <StartTimes
+            laps={parsedLaps}
+            lapDistanceM={Number(form.lap_distance_m)}
+            times={startTimes}
+            onChange={setStartTimes}
+          />
+        )}
 
         <button
           type="submit"

@@ -1,6 +1,7 @@
 "use client";
 
 import { formatTime, parseTime } from "@/lib/formatTime";
+import { getRunnerStart } from "@/lib/startGroups";
 import { Participant, Race } from "@/types";
 import { useState } from "react";
 
@@ -8,7 +9,10 @@ interface Props {
   race: Race;
   participants: Participant[];
   // Returns an error message, or null when it worked
-  onAdd: (bibNumber: number, elapsedMs: number) => Promise<string | null>;
+  onAdd: (
+    bibNumber: number,
+    time: { elapsed_ms: number } | { crossed_at: string },
+  ) => Promise<string | null>;
 }
 
 export default function AddLap({ race, participants, onAdd }: Props) {
@@ -31,18 +35,29 @@ export default function AddLap({ race, participants, onAdd }: Props) {
     if (bib === "") return fail("Type a bib number first.");
     if (time.trim() === "" && !isActive)
       return fail("Type the race time, because the race has ended.");
-    const elapsedMs =
-      time.trim() === ""
-        ? Date.now() - Date.parse(race.started_at!)
-        : parseTime(time);
-    if (elapsedMs === null) return fail("Type the time like 24:36 or 1:02:14.");
+    const now = time.trim() === "" ? Date.now() : null;
+    const typedMs = parseTime(time);
+    if (now === null && typedMs === null)
+      return fail("Type the time like 24:36 or 1:02:14.");
 
     setSaving(true);
-    const error = await onAdd(Number(bib), elapsedMs);
+    const error = await onAdd(
+      Number(bib),
+      now === null
+        ? { elapsed_ms: typedMs! }
+        : { crossed_at: new Date(now).toISOString() },
+    );
     setSaving(false);
     if (error) return fail(error);
 
-    setMessage({ text: `#${bib} added at ${formatTime(elapsedMs)}`, ok: true });
+    const start = participant && getRunnerStart(race, participant);
+    const elapsedMs = now === null ? typedMs : start && now - start;
+    setMessage({
+      text: elapsedMs
+        ? `#${bib} added at ${formatTime(elapsedMs)}`
+        : `#${bib} added`,
+      ok: true,
+    });
     setBib("");
     setTime("");
   }
@@ -85,7 +100,7 @@ export default function AddLap({ race, participants, onAdd }: Props) {
             htmlFor="add-time"
             className="block text-sm text-gray-600 mb-1.5"
           >
-            Race time
+            {race.group_started_at ? "Time since their start" : "Race time"}
           </label>
           <input
             id="add-time"
