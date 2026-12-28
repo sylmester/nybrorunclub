@@ -56,6 +56,8 @@ function SignupForm() {
   const [isMember, setIsMember] = useState<boolean | null>(null);
   const [team, setTeam] = useState("");
   const [comments, setComments] = useState("");
+  const [photoNotice, setPhotoNotice] = useState(false);
+  const [photoNoticeError, setPhotoNoticeError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +107,12 @@ function SignupForm() {
       isMember === null
     ) {
       setError("Please fill in all required fields.");
+      return;
+    }
+
+    if (!photoNotice) {
+      setError(null);
+      setPhotoNoticeError(true);
       return;
     }
 
@@ -380,6 +388,33 @@ function SignupForm() {
             placeholder="Anything else we should know..."
             className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-gray-400 transition-colors resize-none"
           />
+        </div>
+
+        {/* Photo notice */}
+        <div>
+          <label className="flex items-start gap-3 text-sm text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={photoNotice}
+              onChange={(e) => {
+                setPhotoNotice(e.target.checked);
+                setPhotoNoticeError(false);
+              }}
+              required
+              className="mt-0.5 h-4 w-4 shrink-0 accent-black"
+            />
+            <span className="leading-relaxed">
+              I understand that pictures will be taken at the event. If you
+              don&apos;t want pictures taken of you, contact the photographers
+              or organizers on the day. <span className="text-red-400">*</span>
+            </span>
+          </label>
+          {/* Shown here because the error box at the top is off screen on phones */}
+          {photoNoticeError && (
+            <p role="alert" className="mt-1.5 text-sm text-red-700">
+              Please tick this box to sign up.
+            </p>
+          )}
         </div>
 
         {/* Submit */}
