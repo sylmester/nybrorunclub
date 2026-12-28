@@ -186,7 +186,7 @@ export type Post = {
 | ------ | ---------------------- | ------- | ------------------------------------- |
 | GET    | /api/races             | session | All races (admin dashboard)           |
 | POST   | /api/races             | session | Create race                           |
-| GET    | /api/races/public      | none    | Upcoming visible races (signup form)  |
+| GET    | /api/races/public      | none    | Signup form: upcoming visible races, or the one in `?race=<id>` even if hidden |
 | PATCH  | /api/races/[id]        | session | Update race (status, visibility, etc) |
 | DELETE | /api/races/[id]        | session | Delete race                           |
 | GET    | /api/participants      | session | All participants                      |
@@ -207,8 +207,8 @@ export type Post = {
 
 ### Sign-up
 
-1. `/signup?race=<id>` — pre-selects race via query param
-2. Fetches `/api/races/public` → `id, name, date, lap_distance_m, available_laps`
+1. `/signup?race=<id>` — signs up for exactly that race, even if hidden; never falls back to another
+2. Fetches `/api/races/public` (with `?race=<id>` from a link) → `id, name, date, lap_distance_m, available_laps`
 3. Distance buttons derived from `race.available_laps` × `race.lap_distance_m`
 4. Sends `laps_count` (integer) not distance string
 5. `POST /api/participants` → row created, bib_number null

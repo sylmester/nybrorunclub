@@ -42,7 +42,7 @@ type Race = {
 
 function SignupForm() {
   const searchParams = useSearchParams();
-  const preselectedRaceId = searchParams.get("race");
+  const linkedRaceId = searchParams.get("race");
 
   const [races, setRaces] = useState<Race[]>([]);
   const [racesLoading, setRacesLoading] = useState(true);
@@ -64,23 +64,27 @@ function SignupForm() {
 
   useEffect(() => {
     async function fetchRaces() {
-      const res = await fetch("/api/races/public");
-      const data = await res.json();
-      setRaces(data ?? []);
+      // A shared link is for one race only, so never fall back to another one
+      const res = await fetch(
+        linkedRaceId
+          ? `/api/races/public?race=${encodeURIComponent(linkedRaceId)}`
+          : "/api/races/public",
+      );
 
-      if (
-        preselectedRaceId &&
-        data?.find((r: Race) => r.id === preselectedRaceId)
-      ) {
-        setRaceId(preselectedRaceId);
-      } else if (data?.length > 0) {
-        setRaceId(data[0].id);
+      if (res.ok) {
+        const data: Race[] = await res.json();
+        setRaces(data);
+        setRaceId(data[0]?.id ?? "");
+      } else {
+        setRaces([]);
+        setRaceId("");
+        setError("Could not load the race. Please reload the page.");
       }
 
       setRacesLoading(false);
     }
     fetchRaces();
-  }, [preselectedRaceId]);
+  }, [linkedRaceId]);
 
   // Reset laps selection when race changes
   useEffect(() => {
@@ -197,7 +201,16 @@ function SignupForm() {
             </div>
           ) : races.length === 0 ? (
             <div className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm text-gray-400">
-              No upcoming races available for sign-up.
+              {linkedRaceId && !error ? (
+                <>
+                  This race is not open for sign-up.{" "}
+                  <a href="/signup" className="underline hover:text-gray-700">
+                    See upcoming races
+                  </a>
+                </>
+              ) : (
+                "No upcoming races available for sign-up."
+              )}
             </div>
           ) : (
             <select
