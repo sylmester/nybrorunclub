@@ -17,6 +17,9 @@ export interface Race {
   resend_segment_id: string | null;
   timer_mode: TimerMode | null;
   detector_seen_at: string | null;
+  // Both keyed by laps_count, and null when all distances start together
+  start_times: Record<number, string | undefined> | null;
+  group_started_at: Record<number, string | null | undefined> | null;
 }
 
 export interface Participant {

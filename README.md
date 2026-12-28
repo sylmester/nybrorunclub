@@ -51,6 +51,7 @@ app/
           page.tsx          ← Server component, picks the start screen or a timer
           StartRace.tsx     ← Start with video (checklist) or with the manual timer
           TimerClient.tsx   ← Manual timer: numpad bib input, participant table
+          StartGroups.tsx   ← Clock and Start button per distance, for separate starts
           VideoTimer.tsx    ← Video timer: detections to review, recent laps
         participants/
           page.tsx          ← Server component wrapper
@@ -81,6 +82,8 @@ app/
         route.ts            ← GET upcoming visible races, or one race by ?race=<id> even if hidden (signup form)
       [id]/
         route.ts            ← PATCH update race, DELETE race
+        groups/
+          route.ts          ← PATCH start a distance, or undo its start
         segment/
           route.ts          ← Create/sync or delete a race's Resend segment
         video/
@@ -151,6 +154,8 @@ races (
   ended_at timestamptz nullable,
   timer_mode text nullable, -- 'video' | 'manual'; null = manual from the start
   detector_seen_at timestamptz nullable, -- last heartbeat from the bib detector
+  start_times jsonb nullable,      -- planned time per distance, e.g. {"42": "09:30", "28": "10:00"}
+  group_started_at jsonb nullable, -- when each distance started, null = still waiting
   created_at timestamptz
 )
 
@@ -176,7 +181,7 @@ laps (
   participant_id uuid FK → participants.id ON DELETE CASCADE,
   lap_number int,
   recorded_at timestamptz,
-  elapsed_ms bigint         -- milliseconds since race started_at
+  elapsed_ms bigint         -- milliseconds since the runner's distance started
 )
 
 crossings (                 -- reported by the bib detector, video races only
@@ -212,6 +217,11 @@ posts (
 Apply `supabase/migrations/20261228000000_add_video_timer.sql` to the Supabase
 database before deploying. It also creates the private `crossing-photos`
 storage bucket.
+
+### Start times per distance
+
+Apply `supabase/migrations/20261228120000_add_start_groups.sql`. Races where
+everyone starts together work without it.
 
 ### Resend race broadcasts
 
@@ -299,6 +309,18 @@ finish line crossing to `POST /api/crossings` with `TIMER_API_KEY` in the
 
 The keypad and `/api/laps` do not use any of these rules. Switching a video
 race to manual sets `timer_mode` and stops new crossings from counting.
+
+### Separate starts per distance
+
+- Set in the race form (`start_times`). Empty, or the same time for all, means
+  everyone starts together and `group_started_at` stays null.
+- Starting the race starts the earliest distance. Officials start the others on
+  the race screen (`/api/races/[id]/groups`). The planned time is only shown;
+  the press sets the start.
+- `races.started_at` is the first start. A runner's own start comes from
+  `getRunnerStart` in `lib/startGroups.ts`, and `laps.elapsed_ms` counts from
+  it, so results need no conversion.
+- Runners whose distance has not started can't get laps, on both timers.
 
 ### Blog flow
 

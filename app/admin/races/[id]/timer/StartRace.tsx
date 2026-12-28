@@ -1,5 +1,6 @@
 "use client";
 
+import { getStartGroups, groupLabel } from "@/lib/startGroups";
 import { Race, VideoTimerState } from "@/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -87,6 +88,10 @@ export default function StartRace({ race, bibCount, missingBibCount }: Props) {
     );
   }
 
+  const groups = getStartGroups(race);
+  const firstGroup = groups[0];
+  const firstLabel = firstGroup && groupLabel(firstGroup, race.lap_distance_m);
+
   async function start(video: boolean) {
     const started_at = new Date().toISOString();
     setStarting(true);
@@ -95,6 +100,18 @@ export default function StartRace({ race, bibCount, missingBibCount }: Props) {
     const saved = await updateRace(race.id, {
       status: "active",
       started_at,
+      ...(firstGroup
+        ? {
+            group_started_at: Object.fromEntries(
+              groups.flatMap((group) =>
+                group.laps.map((laps) => [
+                  laps,
+                  group === firstGroup ? started_at : null,
+                ]),
+              ),
+            ),
+          }
+        : {}),
       ...(video ? { timer_mode: "video" as const } : {}),
     });
 
@@ -153,6 +170,35 @@ export default function StartRace({ race, bibCount, missingBibCount }: Props) {
         <p role="alert" className="text-red-600 text-sm mb-6">
           {error}
         </p>
+      )}
+
+      {firstGroup && (
+        <section className="bg-gray-50 rounded-xl px-4 py-3 mb-6 text-sm">
+          <h2 className="font-semibold text-[15px]">
+            {groups.length} separate starts
+          </h2>
+          <ul className="flex flex-wrap gap-x-6 gap-y-1 my-1.5">
+            {groups.map((group) => (
+              <li key={group.plannedTime}>
+                <span className="font-mono">{group.plannedTime}</span>{" "}
+                <span className="font-medium">
+                  {groupLabel(group, race.lap_distance_m)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-gray-600">
+            Starting the race starts {firstLabel}. You start the others from the
+            next screen, when they go. Change the times on the{" "}
+            <a
+              href={`/admin/races/${race.id}/edit`}
+              className="underline hover:text-black"
+            >
+              edit page
+            </a>
+            .
+          </p>
+        </section>
       )}
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
@@ -228,7 +274,9 @@ export default function StartRace({ race, bibCount, missingBibCount }: Props) {
               disabled={!canStart}
               className="bg-black text-white hover:bg-gray-800 transition-colors rounded-lg px-7 py-3.5 text-lg font-medium disabled:opacity-30"
             >
-              Start race with video
+              {firstGroup
+                ? `Start ${firstLabel} with video`
+                : "Start race with video"}
             </button>
             <span className="text-sm text-gray-600">
               {checksLeft === 0
@@ -256,7 +304,7 @@ export default function StartRace({ race, bibCount, missingBibCount }: Props) {
             disabled={!canStart}
             className="border border-gray-300 hover:bg-gray-50 transition-colors rounded-lg px-5 py-2.5 text-sm font-medium disabled:opacity-30"
           >
-            Start manual timer
+            {firstGroup ? `Start ${firstLabel} manually` : "Start manual timer"}
           </button>
         </section>
       </div>

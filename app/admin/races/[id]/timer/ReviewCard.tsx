@@ -1,13 +1,14 @@
 "use client";
 
 import { formatTime } from "@/lib/formatTime";
-import { Participant, VideoTimerState } from "@/types";
+import { getRunnerStart } from "@/lib/startGroups";
+import { Participant, Race, VideoTimerState } from "@/types";
 import Image from "next/image";
 import { useState } from "react";
 
 interface Props {
   crossing: VideoTimerState["review"][number];
-  elapsedMs: number;
+  race: Race;
   participants: Participant[];
   // Both return an error message, or null when it worked
   onAssign: (bibNumber: number) => Promise<string | null>;
@@ -16,7 +17,7 @@ interface Props {
 
 export default function ReviewCard({
   crossing,
-  elapsedMs,
+  race,
   participants,
   onAssign,
   onDismiss,
@@ -28,6 +29,18 @@ export default function ReviewCard({
   const participant = participants.find(
     (p) => bib !== "" && p.bib_number === Number(bib),
   );
+
+  // Without a bib we can't know which start the runner's time counts from
+  const runner =
+    participant ??
+    participants.find(
+      (p) => p.bib_number !== null && p.bib_number === crossing.bib_number,
+    );
+  const start =
+    race.group_started_at && !runner
+      ? null
+      : getRunnerStart(race, runner ?? { laps_count: null });
+  const crossedAt = Date.parse(crossing.crossed_at);
   const inputId = `bib-${crossing.id}`;
 
   async function run(action: () => Promise<string | null>) {
@@ -77,11 +90,18 @@ export default function ReviewCard({
                 ? `Read as ${crossing.bib_number}`
                 : `Read as ${crossing.bib_number}, not in this race`}
           </span>
-          <span className="font-mono text-xl">{formatTime(elapsedMs)}</span>
+          <span className="font-mono text-xl">
+            {start !== null && crossedAt >= start
+              ? formatTime(crossedAt - start)
+              : `at ${new Date(crossedAt).toLocaleTimeString("en-GB")}`}
+          </span>
         </div>
 
         <div>
-          <label htmlFor={inputId} className="block text-sm text-gray-600 mb-1.5">
+          <label
+            htmlFor={inputId}
+            className="block text-sm text-gray-600 mb-1.5"
+          >
             Bib number
           </label>
           <div className="flex flex-wrap gap-2">

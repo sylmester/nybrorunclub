@@ -1,3 +1,4 @@
+import { getRunnerStart } from "@/lib/startGroups";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
@@ -7,7 +8,9 @@ export async function POST(req: Request) {
   if (!session)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { race_id, bib_number, elapsed_ms } = await req.json();
+  // crossed_at is only sent when the distances start at different times
+  const { race_id, bib_number, crossed_at, ...body } = await req.json();
+  let elapsed_ms = body.elapsed_ms;
 
   // Find the participant by bib number
   const { data: participant } = await supabaseAdmin
@@ -22,6 +25,25 @@ export async function POST(req: Request) {
       { error: "Participant not found" },
       { status: 404 },
     );
+
+  if (crossed_at) {
+    const { data: race, error: raceError } = await supabaseAdmin
+      .from("races")
+      .select("*")
+      .eq("id", race_id)
+      .single();
+    if (raceError)
+      return NextResponse.json({ error: raceError.message }, { status: 500 });
+
+    const runnerStart = getRunnerStart(race, participant);
+    elapsed_ms =
+      runnerStart === null ? -1 : Date.parse(crossed_at) - runnerStart;
+    if (elapsed_ms < 0)
+      return NextResponse.json(
+        { error: `#${bib_number} ${participant.name} has not started yet` },
+        { status: 409 },
+      );
+  }
 
   // Count existing laps to determine lap number
   const { count } = await supabaseAdmin

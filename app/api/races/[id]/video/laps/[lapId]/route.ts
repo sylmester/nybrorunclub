@@ -16,7 +16,7 @@ export async function DELETE(
 
   const { data: race } = await supabaseAdmin
     .from("races")
-    .select("id, laps_count, started_at")
+    .select("*")
     .eq("id", id)
     .single();
   if (!race)

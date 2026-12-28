@@ -1,3 +1,4 @@
+import { getRunnerStart } from "@/lib/startGroups";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { hasValidTimerKey } from "@/lib/timerKey";
 import {
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
 
   const { data: race } = await supabaseAdmin
     .from("races")
-    .select("id, laps_count, started_at, ended_at, timer_mode")
+    .select("*")
     .eq("id", race_id)
     .single();
 
@@ -82,6 +83,13 @@ export async function POST(req: Request) {
   };
 
   if (participant) {
+    // Their distance can start later than the race
+    const runnerStart = getRunnerStart(race, participant);
+    if (runnerStart === null || crossedAt < runnerStart)
+      return ignored("Before the runner's distance started");
+    if (crossedAt - runnerStart < MIN_CROSSING_GAP_MS)
+      return ignored("Crossed the line at the start");
+
     const { data, error } = await supabaseAdmin
       .from("crossings")
       .insert({
