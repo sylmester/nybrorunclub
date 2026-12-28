@@ -191,8 +191,8 @@ export type Post = {
 | DELETE | /api/races/[id]        | session | Delete race                           |
 | GET    | /api/participants      | session | All participants                      |
 | POST   | /api/participants      | none    | Sign up (public)                      |
-| PATCH  | /api/participants/[id] | none    | Update participant (bib, paid, etc)   |
-| DELETE | /api/participants/[id] | none    | Delete participant                    |
+| PATCH  | /api/participants/[id] | session | Update participant (bib, paid, etc)   |
+| DELETE | /api/participants/[id] | session | Delete participant                    |
 | POST   | /api/laps              | session | Record a lap                          |
 | DELETE | /api/laps/[id]         | session | Undo a lap                            |
 | GET    | /api/posts             | session | All posts (admin)                     |
