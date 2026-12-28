@@ -48,8 +48,10 @@ app/
           page.tsx          ← Server component wrapper
           EditRaceClient.tsx← Edit race form (name, date, lap distance, available_laps)
         timer/
-          page.tsx          ← Server component, loads race + participants + laps
-          TimerClient.tsx   ← Live timer, numpad bib input, participant table
+          page.tsx          ← Server component, picks the start screen or a timer
+          StartRace.tsx     ← Start with video (checklist) or with the manual timer
+          TimerClient.tsx   ← Manual timer: numpad bib input, participant table
+          VideoTimer.tsx    ← Video timer: detections to review, recent laps
         participants/
           page.tsx          ← Server component wrapper
           ParticipantsClient.tsx ← Bib assignment, paid toggle, comment sheet, delete
@@ -81,6 +83,9 @@ app/
         route.ts            ← PATCH update race, DELETE race
         segment/
           route.ts          ← Create/sync or delete a race's Resend segment
+        video/
+          route.ts          ← GET live state for the video timer
+          photos/route.ts   ← DELETE all crossing photos of a finished race
     participants/
       route.ts              ← GET all participants (admin), POST sign up
       [id]/
@@ -93,7 +98,12 @@ app/
       [id]/
         route.ts            ← DELETE a lap (undo)
     crossings/
-      route.ts              ← POST a finish line crossing from the bib detector
+      route.ts              ← POST a finish line crossing (bib detector)
+      [id]/
+        route.ts            ← PATCH assign, dismiss, restore or undo a crossing
+        photo/route.ts      ← GET the crossing's photo (admin)
+    detector/
+      heartbeat/route.ts    ← POST "still running" (bib detector)
     posts/
       route.ts              ← GET all posts (admin), POST create post
       [id]/
@@ -112,7 +122,8 @@ lib/
   supabase.ts               ← Supabase anon client (browser-safe)
   supabaseAdmin.ts          ← Supabase service role client (server-only)
   utils.ts                  ← generateSlug helper
-  laps.ts                   ← Lap lookup, double-crossing rule and insert
+  videoLaps.ts              ← Which video crossings count as laps
+  timerKey.ts               ← Checks the bib detector's key
 types/
   index.ts                  ← Shared TypeScript types
 proxy.ts                    ← Next.js 16 middleware (protects /admin/* routes)
@@ -136,6 +147,8 @@ races (
   description text nullable,
   started_at timestamptz nullable,
   ended_at timestamptz nullable,
+  timer_mode text nullable, -- 'video' | 'manual'; null = manual from the start
+  detector_seen_at timestamptz nullable, -- last heartbeat from the bib detector
   created_at timestamptz
 )
 
@@ -164,6 +177,19 @@ laps (
   elapsed_ms bigint         -- milliseconds since race started_at
 )
 
+crossings (                 -- reported by the bib detector, video races only
+  id uuid PK,
+  race_id uuid FK → races.id ON DELETE CASCADE,
+  participant_id uuid nullable FK → participants.id ON DELETE CASCADE,
+  lap_id uuid nullable FK → laps.id ON DELETE SET NULL, -- null = did not count
+  bib_number int nullable,  -- as read by the detector, null = unreadable
+  crossed_at timestamptz,
+  status text,              -- 'review' | 'assigned' | 'dismissed'
+  reviewed boolean,         -- an official typed the bib
+  photo_path text nullable, -- in the private crossing-photos bucket
+  created_at timestamptz
+)
+
 posts (
   id uuid PK,
   title text,
@@ -178,6 +204,12 @@ posts (
   created_at timestamptz
 )
 ```
+
+### Video timer
+
+Apply `supabase/migrations/20261228000000_add_video_timer.sql` to the Supabase
+database before deploying. It also creates the private `crossing-photos`
+storage bucket.
 
 ### Resend race broadcasts
 
@@ -232,32 +264,37 @@ alter publication supabase_realtime add table laps;
 
 1. Admin opens `/admin/races/[id]/participants`
 2. Assigns bib numbers (manually or auto-assign by sign-up order)
-3. Opens `/admin/races/[id]/timer` → clicks Start race
-4. Types bib numbers on numpad as runners finish laps → `POST /api/laps`
+3. Opens `/admin/races/[id]/timer` → starts with video or the manual timer
+4. Manual timer: types bib numbers on numpad as runners finish laps → `POST /api/laps`
 5. Public leaderboard at `/races/[id]` updates in real time via Supabase Realtime
 
-### Bib detector flow
+### Video timer flow
+
+The setup steps for helpers are on the site at `/admin/video-setup`.
 
 The [bib detector](https://github.com/sylmester/bib-detector) reports every
-finish line crossing to `POST /api/crossings`, with `TIMER_API_KEY` in the
+finish line crossing to `POST /api/crossings` with `TIMER_API_KEY` in the
 `x-timer-key` header:
 
 ```json
-{ "race_id": "...", "bib_number": 12, "crossed_at": "2026-12-28T09:41:07.250+00:00" }
+{ "race_id": "...", "bib_number": 12, "crossed_at": "2026-12-28T09:41:07.250+00:00", "photo": "<base64 JPEG>" }
 ```
 
-The website turns `crossed_at` into race time using the race's `started_at`
-and records a lap. It answers `{ "status": "ignored", "reason": "..." }`
-without recording one when:
+- Crossings are only used while the race is timed with video. Those before the
+  start, within 30 seconds after it, or after the end are dropped.
+- A bib that belongs to one participant becomes a lap, unless the runner has a
+  lap within 30 seconds (`MIN_CROSSING_GAP_MS`) or has completed their distance.
+- Unreadable bibs, and numbers nobody in the race has, go to review with their
+  photo. An official types the bib and the runner gets the lap at the time they
+  crossed the line.
+- Laps are recalculated per runner on every change (`syncVideoLaps`), so a
+  missed lap can be added late without spoiling the finish time.
+- Photos are only served to logged-in admins, and only kept for crossings that
+  went to review. They are deleted when the race ends with nothing left to
+  review, or with the Delete pictures button.
 
-- the bib is `null` (unreadable). The detector keeps a photo and the time, so
-  the lap has to be added by hand
-- the crossing is before the start, in the first minute after it (runners
-  lining up behind the finish line) or after the race ended
-- the same bib already has a lap within a minute (`MIN_LAP_MS` in
-  `lib/laps.ts`). The keypad follows this rule too, so the camera and the
-  keypad can be used together
-- the runner has already completed their distance
+The keypad and `/api/laps` do not use any of these rules. Switching a video
+race to manual sets `timer_mode` and stops new crossings from counting.
 
 ### Blog flow
 
@@ -287,7 +324,7 @@ SUPABASE_SERVICE_ROLE_KEY=        # server-only, never expose to client
 NEXTAUTH_SECRET=                   # openssl rand -base64 32
 NEXTAUTH_URL=                      # http://localhost:3000 or https://nybrorunclub.dk
 ADMIN_PASSWORD=                    # single admin password
-TIMER_API_KEY=                     # openssl rand -base64 32, same key as timer_api_key in the bib detector
+TIMER_API_KEY=                     # openssl rand -base64 32, same as timer_api_key in the bib detector
 ```
 
 ---

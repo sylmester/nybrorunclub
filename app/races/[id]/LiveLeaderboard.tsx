@@ -38,7 +38,7 @@ function buildLeaderboard(
     .map((participant) => {
       const participantLaps = laps
         .filter((l) => l.participant_id === participant.id)
-        .sort((a, b) => a.lap_number - b.lap_number);
+        .sort((a, b) => a.elapsed_ms - b.elapsed_ms);
       const lapsCompleted = participantLaps.length;
       const targetLaps = participant.laps_count ?? defaultLaps;
       const lastLap = participantLaps[participantLaps.length - 1];
@@ -82,7 +82,7 @@ function computeStats(
   participants.forEach((participant) => {
     const participantLaps = laps
       .filter((l) => l.participant_id === participant.id)
-      .sort((a, b) => a.lap_number - b.lap_number);
+      .sort((a, b) => a.elapsed_ms - b.elapsed_ms);
 
     participantLaps.forEach((lap, i) => {
       const lapDuration =

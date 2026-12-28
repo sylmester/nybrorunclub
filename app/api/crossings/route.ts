@@ -1,32 +1,31 @@
-import {
-  findParticipantByBib,
-  getLapTimes,
-  insertLap,
-  isDoubleCrossing,
-  MIN_LAP_MS,
-} from "@/lib/laps";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { hasValidTimerKey } from "@/lib/timerKey";
+import {
+  MIN_CROSSING_GAP_MS,
+  PHOTO_BUCKET,
+  syncVideoLaps,
+} from "@/lib/videoLaps";
+import { Participant } from "@/types";
 import { NextResponse } from "next/server";
 
-function hasValidKey(req: Request) {
-  const expected = process.env.TIMER_API_KEY;
-  const received = req.headers.get("x-timer-key");
-  if (!expected || !received) return false;
+const MAX_PHOTO_BYTES = 1024 * 1024;
 
-  const hash = (value: string) => createHash("sha256").update(value).digest();
-  return timingSafeEqual(hash(expected), hash(received));
-}
-
-// The crossing was understood but is not a lap
+// The crossing was understood, but nobody needs to see it
 function ignored(reason: string) {
   return NextResponse.json({ status: "ignored", reason });
+}
+
+function decodeJpeg(photo: unknown) {
+  if (typeof photo !== "string") return null;
+  const bytes = Buffer.from(photo, "base64");
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  return isJpeg && bytes.length <= MAX_PHOTO_BYTES ? bytes : null;
 }
 
 // Called by the bib detector for every finish line crossing it sees. The
 // detector only knows the time of day; deciding what counts as a lap is up to us.
 export async function POST(req: Request) {
-  if (!hasValidKey(req))
+  if (!hasValidTimerKey(req))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json().catch(() => null);
@@ -44,47 +43,87 @@ export async function POST(req: Request) {
 
   const { data: race } = await supabaseAdmin
     .from("races")
-    .select("laps_count, started_at, ended_at")
+    .select("id, laps_count, started_at, ended_at, timer_mode")
     .eq("id", race_id)
     .single();
 
   if (!race)
     return NextResponse.json({ error: "Race not found" }, { status: 404 });
 
-  if (bib_number === null) return ignored("Unreadable bib");
   if (!race.started_at) return ignored("Race has not started");
+  if (race.timer_mode !== "video") return ignored("Race is timed manually");
 
   const elapsedMs = crossedAt - Date.parse(race.started_at);
   if (elapsedMs < 0) return ignored("Before the race started");
   // Runners who line up behind the finish line cross it right after the start
-  if (elapsedMs < MIN_LAP_MS) return ignored("Crossed the line at the start");
+  if (elapsedMs < MIN_CROSSING_GAP_MS)
+    return ignored("Crossed the line at the start");
   if (race.ended_at && crossedAt > Date.parse(race.ended_at))
     return ignored("After the race ended");
 
-  const participant = await findParticipantByBib(race_id, bib_number);
-  if (!participant)
-    return NextResponse.json(
-      { error: "Participant not found" },
-      { status: 404 },
-    );
+  let participant: Participant | null = null;
+  if (bib_number !== null) {
+    const { data, error } = await supabaseAdmin
+      .from("participants")
+      .select("*")
+      .eq("race_id", race_id)
+      .eq("bib_number", bib_number)
+      .limit(2);
+    if (error)
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    // If two runners share a bib, an official has to look at it
+    if (data.length === 1) participant = data[0];
+  }
 
-  const { lapTimes, error: lapsError } = await getLapTimes(participant.id);
-  if (lapsError)
-    return NextResponse.json({ error: lapsError }, { status: 500 });
+  const crossing = {
+    race_id,
+    bib_number,
+    crossed_at: new Date(crossedAt).toISOString(),
+  };
 
-  if (isDoubleCrossing(lapTimes, elapsedMs)) return ignored("Double crossing");
+  if (participant) {
+    const { data, error } = await supabaseAdmin
+      .from("crossings")
+      .insert({
+        ...crossing,
+        participant_id: participant.id,
+        status: "assigned",
+      })
+      .select("id")
+      .single();
+    if (error)
+      return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // The last lap is the finish time, so a finisher walking back over the line
-  // must not add another one
-  if (lapTimes.length >= (participant.laps_count ?? race.laps_count))
-    return ignored("Already finished");
+    await syncVideoLaps(race, participant);
 
-  const { data: lap, error } = await insertLap(
-    participant,
-    lapTimes.length + 1,
-    elapsedMs,
-  );
+    const { data: saved } = await supabaseAdmin
+      .from("crossings")
+      .select("lap_id")
+      .eq("id", data.id)
+      .single();
+    return saved?.lap_id
+      ? NextResponse.json({ status: "recorded" })
+      : ignored("Double crossing or already finished");
+  }
 
-  if (error) return NextResponse.json({ error }, { status: 500 });
-  return NextResponse.json({ status: "recorded", lap });
+  // Only crossings that need an official keep their photo
+  let photo_path: string | null = null;
+  const photo = decodeJpeg(body.photo);
+  if (photo) {
+    const path = `${race_id}/${crypto.randomUUID()}.jpg`;
+    const { error } = await supabaseAdmin.storage
+      .from(PHOTO_BUCKET)
+      .upload(path, photo, { contentType: "image/jpeg" });
+    // The crossing time matters more than the photo, so carry on without it
+    if (error) console.error("Could not save crossing photo:", error.message);
+    else photo_path = path;
+  }
+
+  const { error } = await supabaseAdmin
+    .from("crossings")
+    .insert({ ...crossing, status: "review", photo_path });
+  if (error)
+    return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ status: "review" });
 }

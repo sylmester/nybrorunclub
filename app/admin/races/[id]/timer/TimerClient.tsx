@@ -180,12 +180,6 @@ export default function TimerClient({
           true,
         );
       }
-    } else if (res.status === 409) {
-      showFeedback(
-        `#${bibInput} already has a lap from the last minute`,
-        false,
-        true,
-      );
     } else {
       showFeedback(`Bib #${bibInput} not found`, false);
     }
