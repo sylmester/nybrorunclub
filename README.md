@@ -92,6 +92,8 @@ app/
       route.ts              ← POST record a lap
       [id]/
         route.ts            ← DELETE a lap (undo)
+    crossings/
+      route.ts              ← POST a finish line crossing from the bib detector
     posts/
       route.ts              ← GET all posts (admin), POST create post
       [id]/
@@ -110,6 +112,7 @@ lib/
   supabase.ts               ← Supabase anon client (browser-safe)
   supabaseAdmin.ts          ← Supabase service role client (server-only)
   utils.ts                  ← generateSlug helper
+  laps.ts                   ← Lap lookup, double-crossing rule and insert
 types/
   index.ts                  ← Shared TypeScript types
 proxy.ts                    ← Next.js 16 middleware (protects /admin/* routes)
@@ -233,6 +236,29 @@ alter publication supabase_realtime add table laps;
 4. Types bib numbers on numpad as runners finish laps → `POST /api/laps`
 5. Public leaderboard at `/races/[id]` updates in real time via Supabase Realtime
 
+### Bib detector flow
+
+The [bib detector](https://github.com/sylmester/bib-detector) reports every
+finish line crossing to `POST /api/crossings`, with `TIMER_API_KEY` in the
+`x-timer-key` header:
+
+```json
+{ "race_id": "...", "bib_number": 12, "crossed_at": "2026-12-28T09:41:07.250+00:00" }
+```
+
+The website turns `crossed_at` into race time using the race's `started_at`
+and records a lap. It answers `{ "status": "ignored", "reason": "..." }`
+without recording one when:
+
+- the bib is `null` (unreadable). The detector keeps a photo and the time, so
+  the lap has to be added by hand
+- the crossing is before the start, in the first minute after it (runners
+  lining up behind the finish line) or after the race ended
+- the same bib already has a lap within a minute (`MIN_LAP_MS` in
+  `lib/laps.ts`). The keypad follows this rule too, so the camera and the
+  keypad can be used together
+- the runner has already completed their distance
+
 ### Blog flow
 
 1. Admin creates post at `/admin/posts/new` with MDEditor
@@ -261,6 +287,7 @@ SUPABASE_SERVICE_ROLE_KEY=        # server-only, never expose to client
 NEXTAUTH_SECRET=                   # openssl rand -base64 32
 NEXTAUTH_URL=                      # http://localhost:3000 or https://nybrorunclub.dk
 ADMIN_PASSWORD=                    # single admin password
+TIMER_API_KEY=                     # openssl rand -base64 32, same key as timer_api_key in the bib detector
 ```
 
 ---
