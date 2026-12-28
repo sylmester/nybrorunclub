@@ -1,4 +1,5 @@
 export type RaceStatus = "pending" | "active" | "finished";
+export type TimerMode = "manual" | "video";
 
 export interface Race {
   id: string;
@@ -14,6 +15,8 @@ export interface Race {
   ended_at: string | null;
   is_visible: boolean;
   resend_segment_id: string | null;
+  timer_mode: TimerMode | null;
+  detector_seen_at: string | null;
 }
 
 export interface Participant {
@@ -39,6 +42,22 @@ export interface Lap {
   lap_number: number;
   recorded_at: string;
   elapsed_ms: number;
+}
+
+// What the video timer page gets from /api/races/[id]/video
+export interface VideoTimerState {
+  race: Race;
+  laps: Lap[];
+  review: {
+    id: string;
+    bib_number: number | null;
+    crossed_at: string;
+    has_photo: boolean;
+  }[];
+  lapCrossings: { id: string; lap_id: string; reviewed: boolean }[];
+  photoCount: number;
+  detectorSeenSecondsAgo: number | null;
+  lastCrossingSecondsAgo: number | null;
 }
 
 export type Post = {

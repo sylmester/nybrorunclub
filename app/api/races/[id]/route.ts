@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { deleteRacePhotos } from "@/lib/videoLaps";
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 
@@ -54,6 +55,8 @@ export async function DELETE(
       { status: 409 },
     );
   }
+
+  await deleteRacePhotos(id);
 
   const { error } = await supabaseAdmin.from("races").delete().eq("id", id);
 
