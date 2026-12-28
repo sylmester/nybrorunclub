@@ -126,6 +126,10 @@ export default function VideoSetupPage() {
           Look at the picture, type the bib and save. Choose Not a runner for
           anyone else.
         </Step>
+        <Step title="Add runners the camera missed">
+          Type the bib under Add a lap by hand. If the runner passed a while
+          ago, also type the race time they crossed the line.
+        </Step>
         <Step title="Switch if video struggles">
           Press Switch to manual timer and type the bibs yourself. Laps already
           recorded are kept.
